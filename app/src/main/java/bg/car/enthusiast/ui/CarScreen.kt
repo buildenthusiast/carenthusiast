@@ -272,7 +272,7 @@ fun CarDialog(car: Car?, onDismiss: () -> Unit, onSave: (Car) -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Field("Марка и модел", name) { name = it }
-                Field("Регистрационен номер", plate) { plate = it.uppercase() }
+                Field("Регистрационен номер", plate) { plate = plateLatin(it) }
                 Field("Година", year, number = true) { year = it }
                 Field("Километраж", km, number = true) { km = it }
                 Field("Бележка (VIN, двигател, гуми…)", note, singleLine = false) { note = it }
@@ -285,7 +285,7 @@ fun CarDialog(car: Car?, onDismiss: () -> Unit, onSave: (Car) -> Unit) {
                 onSave(
                     base.copy(
                         name = name.trim(),
-                        plate = plate.trim(),
+                        plate = plateLatin(plate),
                         year = year.toIntClean(),
                         odometer = odo,
                         odometerDate = if (odo != base.odometer) LocalDate.now() else base.odometerDate,
