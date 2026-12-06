@@ -42,3 +42,22 @@ GitHub секретите на хранилището (Settings → Secrets and 
 ```
 ./gradlew assembleRelease
 ```
+
+## Google Play (BE марка)
+
+Приложението вече се казва **BE Auto** (част от семейството BE на Build Enthusiast). Пакетът не е сменен, затова
+сегашните инсталации се обновяват нормално.
+
+От един код се правят две версии (Gradle product flavors):
+
+| Версия | Файл | Какво е различно |
+| --- | --- | --- |
+| `github` | APK в GitHub Releases | Самообновяване от GitHub, разрешение `REQUEST_INSTALL_PACKAGES` |
+| `play` | AAB (`*-play-*.aab`) в изданието и в артефактите | Без самообновяване и без това разрешение, защото Google Play ги забранява |
+
+AAB файлът се качва ръчно в Play Console. При първото качване включи Play App Signing: сегашният ключ става
+ключ за качване, а Google подписва версията за потребителите.
+
+Важно за Firebase: след като Play App Signing е включен, вземи SHA-1 и SHA-256 на ключа за подписване от
+Play Console (Setup → App signing) и ги добави в Firebase към Android приложението. Без тях входът с Google
+в Play версията няма да работи. В „Настройки“ има и „Изтрий профила“, което Google Play изисква за приложения с вход.

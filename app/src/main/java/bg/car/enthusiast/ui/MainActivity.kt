@@ -39,6 +39,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -151,9 +152,9 @@ fun App(store: Store) {
                     icon = { Icon(icon, null) },
                     label = { Text(label) },
                     colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = Gold,
-                        selectedTextColor = Gold,
-                        indicatorColor = GoldBg,
+                        selectedIconColor = Accent,
+                        selectedTextColor = Accent,
+                        indicatorColor = AccentBg,
                         unselectedIconColor = Muted,
                         unselectedTextColor = Muted,
                     ),
@@ -346,7 +347,7 @@ private fun SettingsScreen(data: Data, change: ((Data) -> Data) -> Unit, garage:
     Dropdown("Подсещай за обслужване", s.kmWarn, listOf(300, 500, 1000, 1500, 2000, 3000), { bg.car.enthusiast.core.Texts.km(it) + " преди" }) {
         s = s.copy(kmWarn = it)
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    if (BuildConfig.SELF_UPDATE) Row(verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = s.autoUpdate, onCheckedChange = { s = s.copy(autoUpdate = it) })
         Text("Известие при нова версия")
     }
@@ -378,8 +379,8 @@ private fun SettingsScreen(data: Data, change: ((Data) -> Data) -> Unit, garage:
 
     HorizontalDivider()
     Text("Версия", style = MaterialTheme.typography.titleMedium)
-    Text("Car Enthusiast ${BuildConfig.VERSION_NAME}")
-    OutlinedButton(onClick = {
+    Text("BE Auto ${BuildConfig.VERSION_NAME}")
+    if (BuildConfig.SELF_UPDATE) OutlinedButton(onClick = {
         message = "Проверка…"
         scope.launch {
             message = try {
@@ -409,6 +410,7 @@ private fun Account(garage: String?, onGarage: (String?) -> Unit) {
     var message by remember { mutableStateOf("") }
     var members by remember { mutableStateOf<List<String>>(emptyList()) }
     var newMail by remember { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
     val me = Cloud.email
 
     fun act(block: suspend () -> String) {
@@ -472,6 +474,31 @@ private fun Account(garage: String?, onGarage: (String?) -> Unit) {
             onGarage(null)
             message = "Излезе от профила. Данните остават на телефона."
         }) { Text("Изход") }
+        TextButton(onClick = { confirmDelete = true }, enabled = !busy) { Text("Изтрий профила", color = Red) }
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Изтриване на профила") },
+            text = {
+                Text(
+                    "Имейлът ти ще бъде махнат от споделените гаражи, а гараж, в който си сам, ще бъде изтрит от облака " +
+                        "заедно с колите, сроковете и ремонтите. Данните на този телефон остават. Google ще поиска да потвърдиш акаунта.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    act {
+                        Cloud.signIn(ctx)
+                        Cloud.deleteAccount(ctx)
+                        onGarage(null)
+                        "Профилът е изтрит. Данните остават само на телефона."
+                    }
+                }) { Text("Изтрий", color = Red) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Отказ") } },
+        )
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (message.isNotEmpty()) Text(message)

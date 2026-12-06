@@ -85,7 +85,7 @@ object Notifier {
         store.save(d.copy(settings = d.settings.copy(notifiedVersion = r.versionCode)))
     }
 
-    fun test(ctx: Context) = show(ctx, CH_DUE, 2, "Car Enthusiast", "Известията работят.")
+    fun test(ctx: Context) = show(ctx, CH_DUE, 2, "BE Auto", "Известията работят.")
 
     private fun show(ctx: Context, channel: String, id: Int, title: String, text: String) {
         if (Build.VERSION.SDK_INT >= 33 &&
