@@ -30,12 +30,18 @@ import bg.car.enthusiast.R
 import bg.car.enthusiast.core.Car
 import bg.car.enthusiast.core.Texts
 
-/** „Нощно премиум“: графитен фон, тъмни карти и златисти акценти. */
+/**
+ * BE стил „Нощно премиум“: графитен фон и тъмни карти. Акцентът на BE Auto е сигнално червено,
+ * златото е за знака BE, а кехлибареното (Gold) остава за „изтича скоро“.
+ */
 val Ink = Color(0xFF0E0F12)
 val CardBg = Color(0xFF17191E)
 val CardHi = Color(0xFF1F2228)
 val Line = Color(0xFF2C2F36)
 val Muted = Color(0xFFA3A6AD)
+val Accent = Color(0xFFFF5A4E)
+val AccentBg = Color(0xFF2A1513)
+val Brand = Color(0xFFF5B323)
 val Gold = Color(0xFFF5B323)
 val GoldBg = Color(0xFF1F1A0E)
 val GoldLine = Color(0xFF5C4612)
@@ -43,12 +49,12 @@ val RedBg = Color(0xFF2A1416)
 val RedLine = Color(0xFF6B2A2E)
 
 private val colors = darkColorScheme(
-    primary = Gold,
-    onPrimary = Color(0xFF1A1300),
-    primaryContainer = GoldBg,
-    onPrimaryContainer = Color(0xFFFFE3A3),
-    secondary = Gold,
-    onSecondary = Color(0xFF1A1300),
+    primary = Accent,
+    onPrimary = Color(0xFF2B0503),
+    primaryContainer = AccentBg,
+    onPrimaryContainer = Color(0xFFFFDAD5),
+    secondary = Accent,
+    onSecondary = Color(0xFF2B0503),
     secondaryContainer = CardHi,
     onSecondaryContainer = Color(0xFFF2F2F3),
     background = Ink,
@@ -80,7 +86,7 @@ fun CarTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = colors, shapes = shapes, content = content)
 }
 
-/** Карта на колата със странична рисунка и златист отблясък отдолу. */
+/** Карта на колата със странична рисунка и червен отблясък отдолу. */
 @Composable
 fun CarHero(car: Car, modifier: Modifier = Modifier, extra: @Composable () -> Unit = {}) {
     Card(modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = CardBg)) {
@@ -95,7 +101,7 @@ fun CarHero(car: Car, modifier: Modifier = Modifier, extra: @Composable () -> Un
                     .padding(top = 8.dp)
                     .drawBehind {
                         drawOval(
-                            Brush.radialGradient(listOf(Gold.copy(alpha = 0.22f), Color.Transparent), center = Offset(size.width / 2, size.height - 10f), radius = size.width / 2),
+                            Brush.radialGradient(listOf(Accent.copy(alpha = 0.22f), Color.Transparent), center = Offset(size.width / 2, size.height - 10f), radius = size.width / 2),
                             topLeft = Offset(size.width * 0.06f, size.height - 26f),
                             size = Size(size.width * 0.88f, 30f),
                         )
@@ -118,6 +124,7 @@ fun SectionLabel(text: String) {
 @Composable
 fun BrandHeader() {
     Row(Modifier.padding(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("CAR ENTHUSIAST", color = Muted, fontSize = 13.sp, letterSpacing = 2.sp)
+        Text("BE ", color = Brand, fontSize = 13.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+        Text("AUTO", color = Accent, fontSize = 13.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
     }
 }

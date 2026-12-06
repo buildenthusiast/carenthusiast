@@ -58,6 +58,34 @@ object Cloud {
     }
 
     /**
+     * Изтрива профила (изискване на Google Play за приложения с вход):
+     * маха имейла от всички гаражи, а гараж, в който е бил единствен, се изтрива заедно с колите,
+     * сроковете и ремонтите. Накрая изтрива и акаунта във Firebase. Данните на телефона остават.
+     * Преди това трябва скорошен вход (signIn), иначе Firebase отказва изтриването.
+     */
+    suspend fun deleteAccount(ctx: Context) {
+        val me = email ?: error("Не си влязъл")
+        val garages = db.collection("garages").whereArrayContains("emails", me).get().await().documents
+        for (g in garages) {
+            val emails = (g.get("emails") as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+            if (emails.all { it == me }) {
+                for (col in listOf(CARS, ITEMS, REPAIRS)) {
+                    g.reference.collection(col).get().await().documents.chunked(400).forEach { part ->
+                        val batch = db.batch()
+                        part.forEach { batch.delete(it.reference) }
+                        batch.commit().await()
+                    }
+                }
+                g.reference.delete().await()
+            } else {
+                g.reference.update("emails", FieldValue.arrayRemove(me)).await()
+            }
+        }
+        auth.currentUser?.delete()?.await()
+        setGarage(ctx, null)
+    }
+
+    /**
      * Избира гаража: ако някой е споделил своя с този имейл, влизаме в неговия, иначе в собствения.
      * Локалните данни се качват в избрания гараж, за да не се губи нищо.
      */

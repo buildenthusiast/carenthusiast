@@ -32,21 +32,23 @@ jobs:
           # Отпечатъкът е нужен за Firebase и показва, че ключът е същият като преди.
           keytool -list -v -keystore "$RUNNER_TEMP/release.jks" -storepass "${{ secrets.KEYSTORE_PASSWORD }}" | grep -E "SHA1:|SHA256:"
 
-      - name: Build APK
+      - name: Build APK and AAB
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease -PbuildNumber=${{ github.run_number }} --no-daemon
+          ./gradlew assembleGithubRelease bundlePlayRelease -PbuildNumber=${{ github.run_number }} --no-daemon
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk out/carenthusiast-1.0.${{ github.run_number }}.apk
+          cp app/build/outputs/apk/github/release/app-github-release.apk out/carenthusiast-1.0.${{ github.run_number }}.apk
+          # AAB за ръчно качване в Google Play Console (Play версията, без самообновяване).
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab out/carenthusiast-play-1.0.${{ github.run_number }}.aab
 
       - uses: actions/upload-artifact@v4
         with:
           name: carenthusiast-1.0.${{ github.run_number }}
-          path: out/*.apk
+          path: out/*
 
       # Издание се прави само от main и само с постоянния ключ, иначе обновяването на телефона няма да мине.
       - name: Release
@@ -54,9 +56,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
-          name: Car Enthusiast 1.0.${{ github.run_number }}
+          name: BE Auto 1.0.${{ github.run_number }}
           body: ${{ github.event.head_commit.message }}
-          files: out/*.apk
+          files: out/*
 
       - name: No signing key
         if: env.HAS_KEY != 'true'
