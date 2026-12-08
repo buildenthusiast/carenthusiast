@@ -20,6 +20,8 @@ enum class Kind(
     val intervalKm: Int,
     /** Служи за дневника на ремонтите при подновяване. */
     val service: Boolean,
+    /** Личен документ на шофьора, не е към кола. */
+    val personal: Boolean = false,
 ) {
     VIGNETTE("Винетка", true, false, true, 12, 0, false),
     CIVIL("Гражданска отговорност", true, false, true, 12, 0, false),
@@ -32,6 +34,7 @@ enum class Kind(
     TIRES("Сезонна смяна на гуми", true, false, false, 0, 0, true),
     EXTINGUISHER("Пожарогасител", true, false, false, 12, 0, false),
     FIRST_AID("Аптечка", true, false, false, 0, 0, false),
+    LICENSE("Шофьорска книжка", true, false, false, 120, 0, false, personal = true),
     CUSTOM("Друго", true, true, true, 0, 0, false),
     ;
 
@@ -63,7 +66,11 @@ data class Item(
     val cost: Double? = null,
     val note: String = "",
 ) {
-    val name: String get() = title.ifBlank { kind.label }
+    val name: String
+        get() = when {
+            kind.personal && title.isNotBlank() -> "${kind.label} · $title"
+            else -> title.ifBlank { kind.label }
+        }
     val dueKm: Int? get() = if (lastKm != null && intervalKm != null && intervalKm > 0) lastKm + intervalKm else null
 }
 
@@ -103,20 +110,28 @@ data class Due(val item: Item, val car: Car, val daysLeft: Long?, val kmLeft: In
 }
 
 object Rules {
+    /** Личните документи (шофьорска книжка) се пазят като срокове с carId = 0. */
+    const val PERSONAL_ID = 0L
+    val PERSONAL = Car(PERSONAL_ID, "Лични документи")
+
+    /** Книжката се подновява със снимка и медицинско, затова подсещаме поне месец по-рано. */
+    private const val PERSONAL_WARN_DAYS = 30
+
     fun due(item: Item, car: Car, s: Settings, today: LocalDate = LocalDate.now()): Due {
         val days = item.to?.let { ChronoUnit.DAYS.between(today, it) }
         val km = item.dueKm?.let { due -> car.odometer?.let { due - it } }
+        val warnDays = if (item.kind.personal) maxOf(s.notifyDays, PERSONAL_WARN_DAYS) else s.notifyDays
         val level = when {
             days == null && km == null -> Level.UNKNOWN
             (days != null && days < 0) || (km != null && km < 0) -> Level.EXPIRED
-            (days != null && days <= s.notifyDays) || (km != null && km <= s.kmWarn) -> Level.SOON
+            (days != null && days <= warnDays) || (km != null && km <= s.kmWarn) -> Level.SOON
             else -> Level.OK
         }
         return Due(item, car, days, km, level)
     }
 
     fun all(d: Data, today: LocalDate = LocalDate.now()): List<Due> {
-        val cars = d.cars.associateBy { it.id }
+        val cars = d.cars.associateBy { it.id } + (PERSONAL_ID to PERSONAL)
         return d.items.mapNotNull { i -> cars[i.carId]?.let { due(i, it, d.settings, today) } }.sortedBy { it.urgency }
     }
 

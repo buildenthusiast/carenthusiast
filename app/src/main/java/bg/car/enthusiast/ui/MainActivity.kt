@@ -120,7 +120,7 @@ fun App(store: Store) {
         if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    val car = data.cars.firstOrNull { it.id == carId }
+    val car = if (carId == Rules.PERSONAL_ID) Rules.PERSONAL else data.cars.firstOrNull { it.id == carId }
     if (car != null) {
         BackHandler { carId = null }
         CarScreen(car, data, change, onBack = { carId = null })
@@ -167,7 +167,7 @@ fun App(store: Store) {
 /** Всички срокове от всички коли, най-спешните най-отгоре. */
 @Composable
 private fun Upcoming(data: Data, onOpen: (Long) -> Unit, onCars: () -> Unit) {
-    if (data.cars.isEmpty()) {
+    if (data.cars.isEmpty() && data.items.none { it.carId == Rules.PERSONAL_ID }) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Още няма автомобили.", style = MaterialTheme.typography.titleMedium)
@@ -182,10 +182,10 @@ private fun Upcoming(data: Data, onOpen: (Long) -> Unit, onCars: () -> Unit) {
         Text("Няма въведени срокове. Отвори колата в „Автомобили“ и добави винетка, гражданска и т.н.")
         return
     }
-    val first = all.first()
-    CarHero(first.car, Modifier.clickable { onOpen(first.car.id) })
+    val hero = all.firstOrNull { it.car.id != Rules.PERSONAL_ID }?.car ?: data.cars.firstOrNull()
+    if (hero != null) CarHero(hero, Modifier.clickable { onOpen(hero.id) })
     val urgent = all.filter { it.level == Level.EXPIRED || it.level == Level.SOON }
-    val multi = data.cars.size > 1
+    val multi = data.cars.size > 1 || all.any { it.car.id == Rules.PERSONAL_ID }
     if (urgent.isNotEmpty()) {
         SectionLabel("Внимание")
         urgent.forEach { DueCard(it, showCar = multi) { onOpen(it.car.id) } }
@@ -249,6 +249,7 @@ private fun Cars(data: Data, change: ((Data) -> Data) -> Unit, onOpen: (Long) ->
         }
     }
     Button(onClick = { adding = true }, Modifier.fillMaxWidth()) { Text("Добави автомобил") }
+    PersonalCard(all.filter { it.car.id == Rules.PERSONAL_ID }) { onOpen(Rules.PERSONAL_ID) }
     if (adding) {
         CarDialog(null, onDismiss = { adding = false }) { car ->
             change { it.copy(cars = it.cars + car) }
@@ -502,4 +503,25 @@ private fun Account(garage: String?, onGarage: (String?) -> Unit) {
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (message.isNotEmpty()) Text(message)
+}
+
+/** Шофьорската книжка и другите лични документи, които не са към кола. */
+@Composable
+private fun PersonalCard(dues: List<Due>, onClick: () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = CardBg),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Шофьорска книжка", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            val worst = dues.firstOrNull()
+            when {
+                worst == null -> Text("Добави срока на книжката, за да те подсетя месец преди да изтече.", color = Muted, fontSize = 13.sp)
+                worst.level == Level.EXPIRED || worst.level == Level.SOON ->
+                    Text("${worst.item.name}: ${worst.text}", color = levelColor(worst.level), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                else -> Text("${worst.item.name}: ${worst.text}", color = Muted, fontSize = 13.sp)
+            }
+        }
+    }
 }
