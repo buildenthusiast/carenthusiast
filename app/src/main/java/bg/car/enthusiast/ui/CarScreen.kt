@@ -71,6 +71,7 @@ fun CarScreen(car: Car, data: Data, change: ((Data) -> Data) -> Unit, onBack: ()
     }
     val dues = data.items.filter { it.carId == car.id }.map { Rules.due(it, car, data.settings) }.sortedBy { it.urgency }
     val repairs = data.repairs.filter { it.carId == car.id }.sortedByDescending { it.date }
+    val personal = car.id == Rules.PERSONAL_ID
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -84,7 +85,9 @@ fun CarScreen(car: Car, data: Data, change: ((Data) -> Data) -> Unit, onBack: ()
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            CarHero(car) {
+            if (personal) {
+                Text("Шофьорската книжка не е към конкретна кола. Ще те подсетя поне 30 дни преди да изтече.", color = Muted, fontSize = 13.sp)
+            } else CarHero(car) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     car.odometerDate?.let { Text("Километражът е обновен на ${Texts.date(it)}", color = Muted, fontSize = 12.sp) }
                     if (car.note.isNotBlank()) Text(car.note, color = Muted, fontSize = 13.sp)
@@ -105,7 +108,7 @@ fun CarScreen(car: Car, data: Data, change: ((Data) -> Data) -> Unit, onBack: ()
                 }
             }
 
-            SectionLabel("Срокове и обслужване")
+            SectionLabel(if (personal) "Документи" else "Срокове и обслужване")
             dues.forEach { d ->
                 val urgent = d.level == Level.EXPIRED || d.level == Level.SOON
                 val (bg, line) = when (d.level) {
@@ -143,33 +146,40 @@ fun CarScreen(car: Car, data: Data, change: ((Data) -> Data) -> Unit, onBack: ()
             Text("Добави:", style = MaterialTheme.typography.bodySmall)
             val used = dues.map { it.item.kind }.toSet()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Kind.entries.filter { it == Kind.CUSTOM || it !in used }.forEach { k ->
+                val kinds = if (personal) {
+                    Kind.entries.filter { it.personal || it == Kind.CUSTOM }
+                } else {
+                    Kind.entries.filter { !it.personal && (it == Kind.CUSTOM || it !in used) }
+                }
+                kinds.forEach { k ->
                     AssistChip(onClick = { edit = Edit.ItemEdit(newItem(car, k), renewing = false) }, label = { Text(k.label) })
                 }
             }
 
-            HorizontalDivider()
-            SectionLabel("Ремонти и обслужване")
-            val total = repairs.mapNotNull { it.cost }.sum()
-            if (total > 0) Text("Общо похарчено: ${Texts.money(total)}", style = MaterialTheme.typography.bodySmall)
-            repairs.forEach { r ->
-                Card(Modifier.fillMaxWidth().clickable { edit = Edit.RepairEdit(r) }) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(r.title, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            listOfNotNull(Texts.date(r.date), r.km?.let { Texts.km(it) }, r.cost?.let { Texts.money(it) }).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        if (r.note.isNotBlank()) Text(r.note, style = MaterialTheme.typography.bodySmall)
+            if (!personal) {
+                HorizontalDivider()
+                SectionLabel("Ремонти и обслужване")
+                val total = repairs.mapNotNull { it.cost }.sum()
+                if (total > 0) Text("Общо похарчено: ${Texts.money(total)}", style = MaterialTheme.typography.bodySmall)
+                repairs.forEach { r ->
+                    Card(Modifier.fillMaxWidth().clickable { edit = Edit.RepairEdit(r) }) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(r.title, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                listOfNotNull(Texts.date(r.date), r.km?.let { Texts.km(it) }, r.cost?.let { Texts.money(it) }).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            if (r.note.isNotBlank()) Text(r.note, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
-            }
-            Button(onClick = {
-                edit = Edit.RepairEdit(Repair(Store.newId(), car.id, LocalDate.now(), "", km = car.odometer))
-            }, Modifier.fillMaxWidth()) { Text("Добави ремонт") }
+                Button(onClick = {
+                    edit = Edit.RepairEdit(Repair(Store.newId(), car.id, LocalDate.now(), "", km = car.odometer))
+                }, Modifier.fillMaxWidth()) { Text("Добави ремонт") }
 
-            HorizontalDivider()
-            TextButton(onClick = { edit = Edit.DeleteCar }) { Text("Изтрий автомобила", color = Red) }
+                HorizontalDivider()
+                TextButton(onClick = { edit = Edit.DeleteCar }) { Text("Изтрий автомобила", color = Red) }
+            }
         }
     }
 
@@ -253,7 +263,7 @@ private fun newItem(car: Car, k: Kind): Item {
         carId = car.id,
         kind = k,
         from = if (k.hasFrom) today else null,
-        to = if (k.months > 0 && !k.service) today.plusMonths(k.months.toLong()).minusDays(1) else null,
+        to = if (k.months > 0 && !k.service && !k.personal) today.plusMonths(k.months.toLong()).minusDays(1) else null,
         lastKm = if (k.km && k != Kind.CUSTOM) car.odometer else null,
         intervalKm = k.intervalKm.takeIf { it > 0 },
     )
@@ -347,7 +357,8 @@ private fun ItemDialog(
         title = { Text(if (renewing) "${item.name}: нов период" else item.name) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (k == Kind.CUSTOM) Field("Име (напр. ГТП на ремарке, шофьорска книжка)", title) { title = it }
+                if (k == Kind.CUSTOM) Field("Име (напр. ГТП на ремарке, лична карта)", title) { title = it }
+                if (k.personal) Field("Чия е (по избор, напр. Мария)", title) { title = it }
                 if (k.hasFrom) DateField(k.fromLabel, from) { from = it }
                 if (k.dated) {
                     if (k.hasFrom && !k.service) {
@@ -372,7 +383,7 @@ private fun ItemDialog(
                 }
                 Field("Цена €", cost, number = true) { cost = it }
                 Field("Бележка (застраховател, сервиз, масло…)", note, singleLine = false) { note = it }
-                if (k.service || renewing) {
+                if ((k.service || renewing) && !k.personal) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = log, onCheckedChange = { log = it })
                         Text("Запиши и в ремонтите")
