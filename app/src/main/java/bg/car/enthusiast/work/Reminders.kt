@@ -22,6 +22,7 @@ import bg.car.enthusiast.core.Level
 import bg.car.enthusiast.core.Rules
 import bg.car.enthusiast.core.Settings
 import bg.car.enthusiast.data.Store
+import bg.car.enthusiast.online.BgToll
 import bg.car.enthusiast.ui.MainActivity
 import bg.car.enthusiast.update.Updater
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +55,7 @@ object Scheduler {
 class DailyWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         runCatching { Cloud.pull(applicationContext) }
+        runCatching { BgToll.refresh(applicationContext) }
         Notifier.checkDue(applicationContext)
         runCatching { Notifier.checkUpdate(applicationContext) }
         Result.success()

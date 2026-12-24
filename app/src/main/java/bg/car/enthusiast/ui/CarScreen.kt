@@ -30,15 +30,19 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import bg.car.enthusiast.core.AutoFill
 import bg.car.enthusiast.core.Car
 import bg.car.enthusiast.core.Data
 import bg.car.enthusiast.core.Item
@@ -48,6 +52,10 @@ import bg.car.enthusiast.core.Repair
 import bg.car.enthusiast.core.Rules
 import bg.car.enthusiast.core.Texts
 import bg.car.enthusiast.data.Store
+import bg.car.enthusiast.online.BgToll
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.Period
 
@@ -62,11 +70,72 @@ private sealed interface Edit {
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun CarScreen(car: Car, data: Data, change: ((Data) -> Data) -> Unit, onBack: () -> Unit) {
+fun CarScreen(
+    car: Car,
+    data: Data,
+    change: ((Data) -> Data) -> Unit,
+    /** Попълва сроковете веднага при отваряне (за току-що добавена кола). */
+    fillNow: Boolean,
+    onFillStarted: () -> Unit,
+    onBack: () -> Unit,
+) {
     var edit by remember { mutableStateOf<Edit?>(null) }
-    var online by remember { mutableStateOf<OnlineCheck?>(null) }
-    online?.let {
-        OnlineCheckScreen(it, car.plate) { online = null }
+    // Страниците, които остават за проверка. Първата е на екрана.
+    var online by remember { mutableStateOf<List<OnlineCheck>>(emptyList()) }
+    var filling by remember { mutableStateOf(false) }
+    var fillMessage by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    /** Винетката идва направо от BG TOLL, а за другите две се отварят официалните страници една след друга. */
+    fun fill(checks: List<OnlineCheck>) {
+        if (filling || car.plate.isBlank()) return
+        filling = true
+        fillMessage = ""
+        scope.launch {
+            var pages = checks
+            if (OnlineCheck.VIGNETTE in checks) {
+                val result = withContext(Dispatchers.IO) { runCatching { BgToll.check(plateLatin(car.plate)) } }
+                result.onSuccess { found ->
+                    pages = checks - OnlineCheck.VIGNETTE
+                    fillMessage = when {
+                        found == null -> "BG TOLL не намира винетка за ${car.plate}."
+                        else -> {
+                            var saved = false
+                            change { d ->
+                                saved = AutoFill.isNewer(d, car.id, found)
+                                if (saved) AutoFill.apply(d, car.id, found, Store::newId) else d
+                            }
+                            if (saved) "Винетката е попълнена: до ${Texts.date(found.to)}."
+                            else "По BG TOLL винетката е до ${Texts.date(found.to)}. Записаният срок не е променен."
+                        }
+                    }
+                }
+            }
+            online = pages
+            filling = false
+        }
+    }
+    LaunchedEffect(car.id, fillNow) {
+        if (fillNow) {
+            fill(OnlineCheck.entries)
+            onFillStarted()
+        }
+    }
+
+    online.firstOrNull()?.let { check ->
+        key(check) {
+            OnlineCheckScreen(
+                check,
+                car.plate,
+                hasNext = online.size > 1,
+                onSkip = { online = online.drop(1) },
+                onClose = { online = emptyList() },
+            ) { found ->
+                change { AutoFill.apply(it, car.id, found, Store::newId) }
+                fillMessage = listOf(fillMessage, "${found.kind.label}: до ${Texts.date(found.to)}.").filter { it.isNotBlank() }.joinToString("\n")
+                online = online.drop(1)
+            }
+        }
         return
     }
     val dues = data.items.filter { it.carId == car.id }.map { Rules.due(it, car, data.settings) }.sortedBy { it.urgency }
@@ -96,14 +165,24 @@ fun CarScreen(car: Car, data: Data, change: ((Data) -> Data) -> Unit, onBack: ()
                         OutlinedButton(onClick = { edit = Edit.CarInfo }) { Text("Редактирай") }
                     }
                     if (car.plate.isNotBlank()) {
-                        Text("Провери онлайн по номер:", color = Muted, fontSize = 12.sp)
+                        Button(onClick = { fill(OnlineCheck.entries) }, enabled = !filling) {
+                            Text(if (filling) "Проверявам…" else "Попълни сроковете по номера")
+                        }
+                        if (fillMessage.isNotBlank()) Text(fillMessage, fontSize = 13.sp)
+                        Text(
+                            "Винетката се попълва сама. За гражданската и прегледа официалните сайтове искат код от картинка: " +
+                                "въвеждаш го и приложението прочита датата.",
+                            color = Muted,
+                            fontSize = 12.sp,
+                        )
+                        Text("Или провери само едно:", color = Muted, fontSize = 12.sp)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AssistChip(onClick = { online = OnlineCheck.VIGNETTE }, label = { Text("Винетка") })
-                            AssistChip(onClick = { online = OnlineCheck.CIVIL }, label = { Text("Гражданска") })
-                            AssistChip(onClick = { online = OnlineCheck.INSPECTION }, label = { Text("Преглед") })
+                            AssistChip(enabled = !filling, onClick = { fill(listOf(OnlineCheck.VIGNETTE)) }, label = { Text("Винетка") })
+                            AssistChip(enabled = !filling, onClick = { fill(listOf(OnlineCheck.CIVIL)) }, label = { Text("Гражданска") })
+                            AssistChip(enabled = !filling, onClick = { fill(listOf(OnlineCheck.INSPECTION)) }, label = { Text("Преглед") })
                         }
                     } else {
-                        Text("Въведи регистрационен номер, за да проверяваш винетка, гражданска и преглед онлайн.", color = Muted, fontSize = 12.sp)
+                        Text("Въведи регистрационен номер и винетката, гражданската и прегледът ще се попълнят от официалните регистри.", color = Muted, fontSize = 12.sp)
                     }
                 }
             }
