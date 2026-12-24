@@ -99,6 +99,8 @@ fun App(store: Store) {
     var data by remember { mutableStateOf(store.load()) }
     var tab by remember { mutableIntStateOf(0) }
     var carId by remember { mutableStateOf<Long?>(null) }
+    // Току-що добавена кола: сроковете ѝ се попълват сами по номера.
+    var justAdded by remember { mutableStateOf<Long?>(null) }
     val ctx = LocalContext.current
     var garage by remember { mutableStateOf(Cloud.garageId(ctx)) }
     val change: (((Data) -> Data)) -> Unit = { block ->
@@ -123,7 +125,7 @@ fun App(store: Store) {
     val car = if (carId == Rules.PERSONAL_ID) Rules.PERSONAL else data.cars.firstOrNull { it.id == carId }
     if (car != null) {
         BackHandler { carId = null }
-        CarScreen(car, data, change, onBack = { carId = null })
+        CarScreen(car, data, change, fillNow = car.id == justAdded, onFillStarted = { justAdded = null }, onBack = { carId = null })
         return
     }
 
@@ -136,7 +138,7 @@ fun App(store: Store) {
             UpdateBanner()
             when (tab) {
                 0 -> Upcoming(data, onOpen = { carId = it }, onCars = { tab = 1 })
-                1 -> Cars(data, change, onOpen = { carId = it })
+                1 -> Cars(data, change, onOpen = { carId = it }, onAdded = { justAdded = it; carId = it })
                 else -> SettingsScreen(data, change, garage) { garage = it }
             }
         }
@@ -171,7 +173,7 @@ private fun Upcoming(data: Data, onOpen: (Long) -> Unit, onCars: () -> Unit) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Още няма автомобили.", style = MaterialTheme.typography.titleMedium)
-                Text("Добави кола и въведи винетка, гражданска, преглед, масло и други срокове. Ще те подсещам ${data.settings.notifyDays} дни преди всеки от тях.")
+                Text("Добави кола с регистрационния ѝ номер и винетката, гражданската и прегледът се попълват от официалните регистри. Ще те подсещам ${data.settings.notifyDays} дни преди всеки от тях.")
                 Button(onClick = onCars) { Text("Добави автомобил") }
             }
         }
@@ -229,7 +231,7 @@ fun DueCard(d: Due, showCar: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Cars(data: Data, change: ((Data) -> Data) -> Unit, onOpen: (Long) -> Unit) {
+private fun Cars(data: Data, change: ((Data) -> Data) -> Unit, onOpen: (Long) -> Unit, onAdded: (Long) -> Unit) {
     var adding by remember { mutableStateOf(false) }
     val all = Rules.all(data)
     // Най-отгоре е колата с най-скоро изтичащ срок.
@@ -254,7 +256,7 @@ private fun Cars(data: Data, change: ((Data) -> Data) -> Unit, onOpen: (Long) ->
         CarDialog(null, onDismiss = { adding = false }) { car ->
             change { it.copy(cars = it.cars + car) }
             adding = false
-            onOpen(car.id)
+            onAdded(car.id)
         }
     }
 }

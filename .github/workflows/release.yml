@@ -40,7 +40,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleGithubRelease bundlePlayRelease -PbuildNumber=${{ github.run_number }} --no-daemon
+          ./gradlew testGithubReleaseUnitTest assembleGithubRelease bundlePlayRelease -PbuildNumber=${{ github.run_number }} --no-daemon
           mkdir -p out
           cp app/build/outputs/apk/github/release/app-github-release.apk out/carenthusiast-1.0.${{ github.run_number }}.apk
           # AAB за ръчно качване в Google Play Console (Play версията, без самообновяване).

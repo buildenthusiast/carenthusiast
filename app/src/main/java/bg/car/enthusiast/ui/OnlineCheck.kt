@@ -14,16 +14,32 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import bg.car.enthusiast.core.AutoFill
+import bg.car.enthusiast.core.Found
+import bg.car.enthusiast.core.Kind
+import bg.car.enthusiast.core.Texts
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
+import org.json.JSONTokener
+import java.time.LocalDate
+import kotlin.coroutines.resume
 
 /** Официалните страници за проверка по регистрационен номер. */
 enum class OnlineCheck(
@@ -47,14 +63,14 @@ enum class OnlineCheck(
         "https://www.guaranteefund.org/bg/%D0%B8%D0%BD%D1%84%D0%BE%D1%80%D0%BC%D0%B0%D1%86%D0%B8%D0%BE%D0%BD%D0%B5%D0%BD-%D1%86%D0%B5%D0%BD%D1%82%D1%8A%D1%80-%D0%B8-%D1%81%D0%BF%D1%80%D0%B0%D0%B2%D0%BA%D0%B8/%D1%83%D1%81%D0%BB%D1%83%D0%B3%D0%B8/%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%B7%D0%B0-%D0%B2%D0%B0%D0%BB%D0%B8%D0%B4%D0%BD%D0%B0-%D0%B7%D0%B0%D1%81%D1%82%D1%80%D0%B0%D1%85%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B3%D1%80a%D0%B6%D0%B4a%D0%BD%D1%81%D0%BAa-%D0%BE%D1%82%D0%B3%D0%BE%D0%B2%D0%BE%D1%80%D0%BD%D0%BE%D1%81%D1%82-%D0%BD%D0%B0-%D0%B0%D0%B2%D1%82%D0%BE%D0%BC%D0%BE%D0%B1%D0%B8%D0%BB%D0%B8%D1%81%D1%82%D0%B8%D1%82%D0%B5",
         "#dkn",
         null,
-        "Номерът е попълнен. Отбележи кода за сигурност и натисни бутона за проверка.",
+        "Номерът е попълнен. Отбележи кода за сигурност и натисни бутона за проверка. Датата се прочита сама.",
     ),
     INSPECTION(
         "Технически преглед (ИААА)",
         "https://rta.government.bg/services/check-inspection/index.html",
         "input[placeholder='Рег. номер']",
         null,
-        "Номерът е попълнен. Въведи кода за сигурност и натисни „Провери“.",
+        "Номерът е попълнен. Въведи кода за сигурност и натисни „Провери“. Датата се прочита сама.",
     ),
 }
 
@@ -70,18 +86,67 @@ fun plateLatin(p: String) = p.uppercase().filter { !it.isWhitespace() && it != '
     if (i >= 0) LAT[i] else c
 }.joinToString("")
 
-/** Отваря официалната страница вътре в приложението и попълва номера. */
+/** Чете срока от видимия текст на страницата. */
+private fun OnlineCheck.read(text: String, before: Set<LocalDate>): Found? = when (this) {
+    OnlineCheck.VIGNETTE -> AutoFill.period(Kind.VIGNETTE, text, emptySet())
+    OnlineCheck.CIVIL -> AutoFill.period(Kind.CIVIL, text, before)
+    OnlineCheck.INSPECTION -> AutoFill.inspection(text)
+}
+
+/** Видимият текст на страницата, без да се дава достъп на сайта до приложението. */
+private suspend fun WebView.text(): String = suspendCancellableCoroutine { k ->
+    evaluateJavascript("document.body ? document.body.innerText : ''") { r ->
+        if (k.isActive) k.resume(runCatching { JSONTokener(r).nextValue() as? String }.getOrNull().orEmpty())
+    }
+}
+
+/** Отваря официалната страница вътре в приложението, попълва номера и прочита срока от резултата. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun OnlineCheckScreen(check: OnlineCheck, plate: String, onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
+fun OnlineCheckScreen(
+    check: OnlineCheck,
+    plate: String,
+    hasNext: Boolean,
+    onSkip: () -> Unit,
+    onClose: () -> Unit,
+    onFound: (Found) -> Unit,
+) {
+    BackHandler(onBack = onClose)
+    var web by remember { mutableStateOf<WebView?>(null) }
+    var found by remember { mutableStateOf<Found?>(null) }
+    LaunchedEffect(web) {
+        val w = web ?: return@LaunchedEffect
+        // Датите, които са на страницата още преди проверката, не са срокът на колата.
+        var before: Set<LocalDate>? = null
+        while (true) {
+            val text = w.text()
+            if (text.isNotBlank()) {
+                val ignore = before ?: AutoFill.dates(text).toSet().also { before = it }
+                found = check.read(text, ignore)
+            }
+            delay(700)
+        }
+    }
     val value = plateLatin(plate)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
-            Column {
+            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") }
+            Column(Modifier.weight(1f)) {
                 Text(check.label, style = MaterialTheme.typography.titleMedium)
                 Text("$value · ${check.hint}", style = MaterialTheme.typography.bodySmall)
+            }
+            if (hasNext) TextButton(onClick = onSkip) { Text("Пропусни") }
+        }
+        found?.let { f ->
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("${f.kind.label}: до ${Texts.date(f.to)}", style = MaterialTheme.typography.titleMedium)
+                    f.from?.let { Text("от ${Texts.date(it)}", style = MaterialTheme.typography.bodySmall) }
+                }
+                Button(onClick = { onFound(f) }) { Text("Запиши") }
             }
         }
         AndroidView(
@@ -98,8 +163,10 @@ fun OnlineCheckScreen(check: OnlineCheck, plate: String, onBack: () -> Unit) {
                         }
                     }
                     loadUrl(check.url)
+                    web = this
                 }
             },
+            onRelease = { it.destroy() },
         )
     }
 }
