@@ -1,0 +1,41 @@
+name: WebView probe (temporary)
+on:
+  push:
+    branches: [claude/project-thread-vcki9g]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [none, aia, pem]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Variant
+        run: |
+          curl -sS -o ca.crt http://crt.sectigo.com/SectigoPublicServerAuthenticationCADVR36.crt
+          openssl x509 -inform der -in ca.crt -out ca.pem; cat ca.pem
+          R=app/src/main/res; mkdir -p $R/xml $R/raw
+          D='<domain-config><domain includeSubdomains="true">guaranteefund.org</domain><trust-anchors><certificates src="system"/><certificates src="@raw/sectigo_dv_r36"/></trust-anchors></domain-config>'
+          A='<domain-config cleartextTrafficPermitted="true"><domain includeSubdomains="false">crt.sectigo.com</domain></domain-config>'
+          case ${{ matrix.variant }} in
+            pem) cp ca.pem $R/raw/sectigo_dv_r36.pem; echo "<network-security-config>$D</network-security-config>" > $R/xml/network_security_config.xml;;
+            aia) echo "<network-security-config>$A</network-security-config>" > $R/xml/network_security_config.xml;;
+          esac
+          if [ ${{ matrix.variant }} != none ]; then sed -i 's|<application|<application android:networkSecurityConfig="@xml/network_security_config"|' app/src/main/AndroidManifest.xml; fi
+          cat app/src/main/AndroidManifest.xml | head -12
+      - run: sudo chmod 666 /dev/kvm; chmod +x gradlew; ./gradlew assembleGithubDebug assembleGithubDebugAndroidTest --no-daemon -q
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          script: ./gradlew connectedGithubDebugAndroidTest --no-daemon
+      - if: always()
+        run: find app/build/outputs/androidTest-results -name '*.xml' | xargs cat | head -40
