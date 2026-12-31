@@ -4,6 +4,12 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.net.http.SslError
+import android.webkit.SslErrorHandler
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -28,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import bg.car.enthusiast.core.AutoFill
@@ -43,6 +50,7 @@ import kotlin.coroutines.resume
 
 /** Официалните страници за проверка по регистрационен номер. */
 enum class OnlineCheck(
+    val kind: Kind,
     val label: String,
     val url: String,
     /** CSS селектор на полето за номер. */
@@ -52,6 +60,7 @@ enum class OnlineCheck(
     val hint: String,
 ) {
     VIGNETTE(
+        Kind.VIGNETTE,
         "Винетка (BG TOLL)",
         "https://check.bgtoll.bg/#/",
         "input.form-control",
@@ -59,13 +68,15 @@ enum class OnlineCheck(
         "Проверката е на официалния сайт на BG TOLL.",
     ),
     CIVIL(
+        Kind.CIVIL,
         "Гражданска (Гаранционен фонд)",
         "https://www.guaranteefund.org/bg/%D0%B8%D0%BD%D1%84%D0%BE%D1%80%D0%BC%D0%B0%D1%86%D0%B8%D0%BE%D0%BD%D0%B5%D0%BD-%D1%86%D0%B5%D0%BD%D1%82%D1%8A%D1%80-%D0%B8-%D1%81%D0%BF%D1%80%D0%B0%D0%B2%D0%BA%D0%B8/%D1%83%D1%81%D0%BB%D1%83%D0%B3%D0%B8/%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-%D0%B7%D0%B0-%D0%B2%D0%B0%D0%BB%D0%B8%D0%B4%D0%BD%D0%B0-%D0%B7%D0%B0%D1%81%D1%82%D1%80%D0%B0%D1%85%D0%BE%D0%B2%D0%BA%D0%B0-%D0%B3%D1%80a%D0%B6%D0%B4a%D0%BD%D1%81%D0%BAa-%D0%BE%D1%82%D0%B3%D0%BE%D0%B2%D0%BE%D1%80%D0%BD%D0%BE%D1%81%D1%82-%D0%BD%D0%B0-%D0%B0%D0%B2%D1%82%D0%BE%D0%BC%D0%BE%D0%B1%D0%B8%D0%BB%D0%B8%D1%81%D1%82%D0%B8%D1%82%D0%B5",
         "#dkn",
         null,
-        "Номерът е попълнен. Отбележи кода за сигурност и натисни бутона за проверка. Датата се прочита сама.",
+        "Номерът е попълнен. Сложи отметка на „Натисни за проверка“ и натисни „търси“. Датата се прочита сама.",
     ),
     INSPECTION(
+        Kind.INSPECTION,
         "Технически преглед (ИААА)",
         "https://rta.government.bg/services/check-inspection/index.html",
         "input[placeholder='Рег. номер']",
@@ -109,11 +120,15 @@ fun OnlineCheckScreen(
     hasNext: Boolean,
     onSkip: () -> Unit,
     onClose: () -> Unit,
+    /** Въвеждане на датите на ръка, ако сайтът не ги покаже. */
+    onManual: () -> Unit,
     onFound: (Found) -> Unit,
 ) {
     BackHandler(onBack = onClose)
     var web by remember { mutableStateOf<WebView?>(null) }
     var found by remember { mutableStateOf<Found?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
     LaunchedEffect(web) {
         val w = web ?: return@LaunchedEffect
         // Датите, които са на страницата още преди проверката, не са срокът на колата.
@@ -137,6 +152,19 @@ fun OnlineCheckScreen(
             }
             if (hasNext) TextButton(onClick = onSkip) { Text("Пропусни") }
         }
+        Row(Modifier.padding(horizontal = 8.dp)) {
+            TextButton(onClick = {
+                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(check.url))) }
+            }) { Text("Отвори в браузъра") }
+            TextButton(onClick = onManual) { Text("Въведи на ръка") }
+        }
+        if (failed) {
+            Text(
+                "Страницата не се отвори тук. Провери интернета или натисни „Отвори в браузъра“ (номерът е копиран) и после въведи датата на ръка.",
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                color = Red,
+            )
+        }
         found?.let { f ->
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -158,8 +186,21 @@ fun OnlineCheckScreen(
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     webViewClient = object : WebViewClient() {
+                        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                            if (request.isForMainFrame) failed = true
+                        }
+
+                        /** Несигурна връзка не се приема, само се показва защо страницата е празна. */
+                        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                            handler.cancel()
+                            if (view.url == null || error.url == view.url || error.url == check.url) failed = true
+                        }
+
                         override fun onPageFinished(view: WebView, url: String?) {
                             view.evaluateJavascript(fillScript(check, value), null)
+                            view.evaluateJavascript("!!document.querySelector(${JSONObject.quote(check.field)})") {
+                                if (it == "true") failed = false
+                            }
                         }
                     }
                     loadUrl(check.url)

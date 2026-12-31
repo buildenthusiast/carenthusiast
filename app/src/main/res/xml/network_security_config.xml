@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Сайтът на Гаранционния фонд не изпраща междинния сертификат на Sectigo, затова WebView отказва страницата
+    (браузърите го теглят сами). Тук го добавяме само за този домейн. Валиден е до 21.03.2036.
+-->
+<network-security-config>
+    <domain-config>
+        <domain includeSubdomains="true">guaranteefund.org</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/sectigo_dv_r36" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

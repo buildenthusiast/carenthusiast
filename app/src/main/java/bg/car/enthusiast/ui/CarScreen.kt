@@ -87,7 +87,7 @@ fun CarScreen(
     val scope = rememberCoroutineScope()
 
     /** Винетката идва направо от BG TOLL, а за другите две се отварят официалните страници една след друга. */
-    fun fill(checks: List<OnlineCheck>) {
+    fun fill(checks: List<OnlineCheck>, onNothing: () -> Unit = {}) {
         if (filling || car.plate.isBlank()) return
         filling = true
         fillMessage = ""
@@ -98,7 +98,10 @@ fun CarScreen(
                 result.onSuccess { found ->
                     pages = checks - OnlineCheck.VIGNETTE
                     fillMessage = when {
-                        found == null -> "BG TOLL не намира винетка за ${car.plate}."
+                        found == null -> {
+                            onNothing()
+                            "BG TOLL не намира винетка за ${car.plate}."
+                        }
                         else -> {
                             var saved = false
                             change { d ->
@@ -130,6 +133,10 @@ fun CarScreen(
                 hasNext = online.size > 1,
                 onSkip = { online = online.drop(1) },
                 onClose = { online = emptyList() },
+                onManual = {
+                    online = emptyList()
+                    edit = Edit.ItemEdit(AutoFill.current(data, car.id, check.kind) ?: newItem(car, check.kind), renewing = false)
+                },
             ) { found ->
                 change { AutoFill.apply(it, car.id, found, Store::newId) }
                 fillMessage = listOf(fillMessage, "${found.kind.label}: до ${Texts.date(found.to)}.").filter { it.isNotBlank() }.joinToString("\n")
@@ -170,8 +177,8 @@ fun CarScreen(
                         }
                         if (fillMessage.isNotBlank()) Text(fillMessage, fontSize = 13.sp)
                         Text(
-                            "Винетката се попълва сама. За гражданската и прегледа официалните сайтове искат код от картинка: " +
-                                "въвеждаш го и приложението прочита датата.",
+                            "Винетката се попълва сама. За гражданската и прегледа официалните сайтове искат потвърждение, че не си робот " +
+                                "(отметка или код от картинка). После приложението прочита датата.",
                             color = Muted,
                             fontSize = 12.sp,
                         )
@@ -231,7 +238,12 @@ fun CarScreen(
                     Kind.entries.filter { !it.personal && (it == Kind.CUSTOM || it !in used) }
                 }
                 kinds.forEach { k ->
-                    AssistChip(onClick = { edit = Edit.ItemEdit(newItem(car, k), renewing = false) }, label = { Text(k.label) })
+                    AssistChip(enabled = !filling, onClick = {
+                        val manual = { edit = Edit.ItemEdit(newItem(car, k), renewing = false) }
+                        // Винетка, гражданска и преглед: първо официалната справка, а на ръка само ако тя не помогне.
+                        val check = OnlineCheck.entries.firstOrNull { it.kind == k }
+                        if (check != null && car.plate.isNotBlank()) fill(listOf(check), onNothing = manual) else manual()
+                    }, label = { Text(k.label) })
                 }
             }
 
@@ -295,6 +307,12 @@ fun CarScreen(
             e.item,
             car,
             renewing = e.renewing,
+            onLookup = OnlineCheck.entries.firstOrNull { it.kind == e.item.kind && car.plate.isNotBlank() }?.let { check ->
+                {
+                    edit = null
+                    fill(listOf(check))
+                }
+            },
             exists = data.items.any { it.id == e.item.id },
             onDismiss = { edit = null },
             onDelete = {
@@ -415,6 +433,8 @@ private fun ItemDialog(
     item: Item,
     car: Car,
     renewing: Boolean,
+    /** Справка в официалния сайт, null = за този срок няма такава. */
+    onLookup: (() -> Unit)?,
     exists: Boolean,
     onDismiss: () -> Unit,
     onDelete: () -> Unit,
@@ -436,6 +456,7 @@ private fun ItemDialog(
         title = { Text(if (renewing) "${item.name}: нов период" else item.name) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (onLookup != null) OutlinedButton(onClick = onLookup) { Text("Вземи датата по номера") }
                 if (k == Kind.CUSTOM) Field("Име (напр. ГТП на ремарке, лична карта)", title) { title = it }
                 if (k.personal) Field("Чия е (по избор, напр. Мария)", title) { title = it }
                 if (k.hasFrom) DateField(k.fromLabel, from) { from = it }
